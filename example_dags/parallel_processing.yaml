@@ -1,0 +1,97 @@
+# Example DAG: Parallel Processing Pipeline
+#
+# This demonstrates:
+# - Fan-out: one task triggers multiple parallel tasks
+# - Fan-in: multiple tasks merge into one
+# - Diamond dependency pattern (common in data pipelines)
+
+dag_id: parallel_processing
+description: |
+  Process multiple data sources in parallel, then aggregate results.
+
+  Pattern:
+    validate → [process_source_1, process_source_2, process_source_3] → aggregate_results → publish
+owner: analytics_team
+tags: [parallel, processing, batch]
+schedule: "0 * * * *"  # Hourly
+default_retries: 2
+max_concurrent_runs: 3
+timeout_seconds: 7200
+
+tasks:
+  - id: validate_inputs
+    type: python
+    callable: tasks.validation.validate_inputs
+    description: "Validate input data availability and format"
+    params:
+      strict: true
+    timeout_seconds: 300
+    priority: 1  # High priority
+
+  - id: process_source_1
+    type: python
+    callable: tasks.processors.process_api_source
+    description: "Process data from API source 1"
+    params:
+      source_id: "api_1"
+      batch_size: 1000
+    timeout_seconds: 1800
+    retries: 3
+    depends_on: [validate_inputs]
+    priority: 5
+
+  - id: process_source_2
+    type: python
+    callable: tasks.processors.process_database_source
+    description: "Process data from database source"
+    params:
+      database: "warehouse"
+      schema: "raw"
+    timeout_seconds: 2400
+    retries: 2
+    depends_on: [validate_inputs]
+    priority: 5
+
+  - id: process_source_3
+    type: python
+    callable: tasks.processors.process_file_source
+    description: "Process data from file storage"
+    params:
+      bucket: "s3://raw-data"
+      prefix: "events/"
+    timeout_seconds: 1800
+    retries: 2
+    depends_on: [validate_inputs]
+    priority: 5
+
+  - id: aggregate_results
+    type: python
+    callable: tasks.processors.aggregate
+    description: "Merge results from all sources"
+    params:
+      output_format: "parquet"
+      compression: "snappy"
+    timeout_seconds: 3600
+    priority: 5
+    depends_on:
+      - process_source_1
+      - process_source_2
+      - process_source_3
+
+  - id: publish_dataset
+    type: python
+    callable: tasks.publishers.publish
+    description: "Publish aggregated dataset"
+    params:
+      destination: "data_catalog"
+      versioning: true
+    timeout_seconds: 1200
+    priority: 5
+    depends_on: [aggregate_results]
+
+  - id: cleanup_temp_data
+    type: python
+    callable: tasks.cleanup.remove_temporary_files
+    description: "Clean up temporary files"
+    priority: 10  # Low priority, can run anytime
+    depends_on: [publish_dataset]

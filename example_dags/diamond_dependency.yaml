@@ -1,0 +1,51 @@
+# Example DAG: Diamond Dependency Pattern
+#
+# This demonstrates:
+# - Diamond pattern: A → [B, C] → D
+# - Both B and C must complete before D can run
+# - This is a common pattern in data pipelines
+
+dag_id: diamond_dependency
+description: "Diamond dependency pattern - split, process, merge"
+owner: engineering
+tags: [pattern, diamond]
+schedule: "0 3 * * *"  # Daily at 3 AM
+default_retries: 1
+max_concurrent_runs: 1
+
+tasks:
+  - id: fetch_data
+    type: python
+    callable: tasks.fetch.get_raw_data
+    description: "Fetch raw data from source"
+    timeout_seconds: 600
+
+  - id: validate_schema
+    type: python
+    callable: tasks.validation.validate_schema
+    description: "Validate data schema compliance"
+    timeout_seconds: 300
+    depends_on: [fetch_data]
+
+  - id: check_quality
+    type: python
+    callable: tasks.quality.check_data_quality
+    description: "Check data quality metrics"
+    timeout_seconds: 300
+    depends_on: [fetch_data]
+
+  - id: merge_checks
+    type: python
+    callable: tasks.merge.combine_validation_results
+    description: "Merge validation and quality check results"
+    timeout_seconds: 300
+    depends_on:
+      - validate_schema
+      - check_quality
+
+  - id: publish
+    type: python
+    callable: tasks.publish.publish_validated_data
+    description: "Publish validated data"
+    timeout_seconds: 600
+    depends_on: [merge_checks]

@@ -1,0 +1,147 @@
+{
+  "dag_id": "complex_ml_pipeline",
+  "description": "Complex ML pipeline with data preparation, training, evaluation, and deployment",
+  "owner": "ml_team",
+  "tags": ["ml", "training", "pipeline"],
+  "schedule": "0 1 * * 0",
+  "default_retries": 1,
+  "max_concurrent_runs": 1,
+  "timeout_seconds": 14400,
+  "tasks": [
+    {
+      "id": "collect_features",
+      "type": "python",
+      "callable": "ml_tasks.data.collect_features",
+      "description": "Collect raw features from various sources",
+      "params": {
+        "lookback_days": 30,
+        "sample_rate": 1.0
+      },
+      "timeout_seconds": 1800,
+      "priority": 1
+    },
+    {
+      "id": "clean_data",
+      "type": "python",
+      "callable": "ml_tasks.preprocessing.clean_and_validate",
+      "description": "Clean and validate feature data",
+      "params": {
+        "remove_outliers": true,
+        "fill_missing": "mean"
+      },
+      "timeout_seconds": 1200,
+      "depends_on": ["collect_features"]
+    },
+    {
+      "id": "engineer_features",
+      "type": "python",
+      "callable": "ml_tasks.feature_engineering.create_features",
+      "description": "Create new features from raw data",
+      "params": {
+        "polynomial_degree": 2,
+        "create_interactions": true
+      },
+      "timeout_seconds": 1800,
+      "depends_on": ["clean_data"]
+    },
+    {
+      "id": "split_data",
+      "type": "python",
+      "callable": "ml_tasks.data.train_test_split",
+      "description": "Split data into train/test sets",
+      "params": {
+        "test_size": 0.2,
+        "random_state": 42,
+        "stratify": true
+      },
+      "timeout_seconds": 600,
+      "depends_on": ["engineer_features"]
+    },
+    {
+      "id": "train_model",
+      "type": "python",
+      "callable": "ml_tasks.training.train_gradient_boosting",
+      "description": "Train gradient boosting model",
+      "params": {
+        "n_estimators": 500,
+        "learning_rate": 0.01,
+        "max_depth": 7
+      },
+      "timeout_seconds": 3600,
+      "retries": 3,
+      "depends_on": ["split_data"]
+    },
+    {
+      "id": "evaluate_model",
+      "type": "python",
+      "callable": "ml_tasks.evaluation.evaluate",
+      "description": "Evaluate model performance on test set",
+      "params": {
+        "metrics": ["auc", "precision", "recall", "f1"],
+        "threshold": 0.7
+      },
+      "timeout_seconds": 1200,
+      "depends_on": ["train_model"]
+    },
+    {
+      "id": "validate_performance",
+      "type": "python",
+      "callable": "ml_tasks.validation.performance_check",
+      "description": "Check if model meets performance thresholds",
+      "params": {
+        "min_auc": 0.85,
+        "min_precision": 0.80
+      },
+      "timeout_seconds": 300,
+      "depends_on": ["evaluate_model"]
+    },
+    {
+      "id": "register_model",
+      "type": "python",
+      "callable": "ml_tasks.registry.register",
+      "description": "Register model in model registry",
+      "params": {
+        "stage": "staging",
+        "tags": ["production-candidate"]
+      },
+      "timeout_seconds": 600,
+      "depends_on": ["validate_performance"]
+    },
+    {
+      "id": "deploy_to_staging",
+      "type": "python",
+      "callable": "ml_tasks.deployment.deploy_staging",
+      "description": "Deploy model to staging environment",
+      "params": {
+        "environment": "staging",
+        "num_replicas": 2
+      },
+      "timeout_seconds": 1200,
+      "depends_on": ["register_model"]
+    },
+    {
+      "id": "run_smoke_tests",
+      "type": "python",
+      "callable": "ml_tasks.testing.smoke_tests",
+      "description": "Run smoke tests on deployed model",
+      "params": {
+        "sample_size": 100,
+        "timeout_per_request": 5
+      },
+      "timeout_seconds": 600,
+      "depends_on": ["deploy_to_staging"]
+    },
+    {
+      "id": "notify_team",
+      "type": "python",
+      "callable": "ml_tasks.notifications.notify_slack",
+      "description": "Notify team of pipeline completion",
+      "params": {
+        "channel": "#ml-pipelines"
+      },
+      "timeout_seconds": 300,
+      "priority": 10,
+      "depends_on": ["run_smoke_tests"]
+    }
+  ]
+}
